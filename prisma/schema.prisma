@@ -1,0 +1,397 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  PREMIUM_USER
+  ADMIN
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum BudgetPeriod {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum NotificationType {
+  ALERT
+  INFO
+  SUCCESS
+  WARNING
+}
+
+enum FraudSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum UserTheme {
+  SYSTEM
+  LIGHT
+  DARK
+}
+
+enum PaymentMethodType {
+  CARD
+  BANK_ACCOUNT
+  WALLET
+}
+
+enum ReportType {
+  MONTHLY
+  YEARLY
+  CUSTOM
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+enum GoalStatus {
+  ON_TRACK
+  AT_RISK
+  COMPLETED
+}
+
+enum TransactionStatus {
+  PENDING
+  CLEARED
+  FAILED
+}
+
+model User {
+  id             String            @id @default(cuid())
+  name           String?
+  email          String?           @unique
+  emailVerified  DateTime?
+  image          String?
+  hashedPassword String?
+  role           Role              @default(USER)
+  locale         String            @default("en-US")
+  currency       String            @default("USD")
+  theme          UserTheme         @default(DARK)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  categories      Category[]
+  transactions    Transaction[]
+  budgets         Budget[]
+  savingsGoals    SavingsGoal[]
+  subscriptions   Subscription[]
+  notifications   Notification[]
+  aiInsights      AIInsight[]
+  fraudAlerts     FraudAlert[]
+  auditLogs       AuditLog[]
+  paymentMethods  PaymentMethod[]
+  financialReports FinancialReport[]
+  settings        UserSettings?
+  bankAccounts    BankAccount[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  type              String
+  accessToken       String?  @db.Text
+  refreshToken      String?  @db.Text
+  expiresAt         Int?
+  tokenType         String?
+  scope             String?
+  idToken           String?  @db.Text
+  sessionState      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @id
+  expires    DateTime
+}
+
+model Category {
+  id        String        @id @default(cuid())
+  userId    String?
+  name      String
+  type      CategoryType
+  icon      String?
+  color     String?
+  isDefault Boolean       @default(false)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@index([userId, name])
+}
+
+model Transaction {
+  id              String           @id @default(cuid())
+  userId          String
+  accountId       String?
+  categoryId      String?
+  amount          Float
+  type            TransactionType
+  description     String?
+  merchant        String?
+  currency        String           @default("USD")
+  tags            String[]         @default([])
+  receiptUrl      String?
+  isRecurring     Boolean          @default(false)
+  recurrenceRule  String?
+  splitData       Json?
+  status          TransactionStatus @default(CLEARED)
+  importedFrom    String?
+  location        String?
+  metadata        Json?
+  transactionDate DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account     Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  fraudAlerts FraudAlert[]
+
+  @@index([userId, transactionDate])
+  @@index([categoryId])
+  @@index([accountId])
+}
+
+model Budget {
+  id         String      @id @default(cuid())
+  userId     String
+  categoryId String?
+  name       String
+  amount     Float
+  period     BudgetPeriod
+  startDate  DateTime
+  endDate    DateTime
+  threshold  Float       @default(0.9)
+  isActive   Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+}
+
+model SavingsGoal {
+  id            String     @id @default(cuid())
+  userId        String
+  name          String
+  targetAmount  Float
+  currentAmount Float      @default(0)
+  targetDate    DateTime?
+  status        GoalStatus @default(ON_TRACK)
+  recommendation String?
+  progress      Float      @default(0)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Subscription {
+  id              String             @id @default(cuid())
+  userId          String
+  name            String
+  provider        String?
+  cost            Float
+  billingCycle    BillingCycle
+  nextBillingDate DateTime
+  isActive        Boolean            @default(true)
+  status          SubscriptionStatus @default(ACTIVE)
+  categoryId      String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType @default(INFO)
+  meta      Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AIInsight {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  content   String   @db.Text
+  type      String
+  model     String?
+  score     Float?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model FraudAlert {
+  id            String        @id @default(cuid())
+  userId        String
+  transactionId String?
+  reason        String
+  severity      FraudSeverity
+  score         Float         @default(0)
+  resolved      Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transaction Transaction?  @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([transactionId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  details   String   @db.Text
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+}
+
+model PaymentMethod {
+  id                 String            @id @default(cuid())
+  userId             String
+  type               PaymentMethodType
+  provider           String?
+  providerCustomerId String?
+  last4              String?
+  expiryMonth        Int?
+  expiryYear         Int?
+  billingAddress     String?
+  isDefault          Boolean           @default(false)
+  encryptedPayload   String?
+  metadata           Json?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model FinancialReport {
+  id          String   @id @default(cuid())
+  userId      String
+  period      String
+  reportType  ReportType
+  startDate   DateTime
+  endDate     DateTime
+  summary     String   @db.Text
+  content     Json
+  createdAt   DateTime @default(now())
+  generatedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model UserSettings {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  timezone      String   @default("UTC")
+  locale        String   @default("en-US")
+  currency      String   @default("USD")
+  notifications Json     @default("{}")
+  darkMode      Boolean  @default(true)
+  dataRetention String   @default("12_months")
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BankAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  type              String
+  balance           Float
+  currency          String   @default("USD")
+  lastSyncedAt      DateTime?
+  status            String   @default("ACTIVE")
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
